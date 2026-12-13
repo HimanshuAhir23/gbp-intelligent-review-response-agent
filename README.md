@@ -66,10 +66,11 @@ GBP Intelligent Review Response Agent/
 
 ## Technology Stack
 
-- **Backend**: Python 3.13, Django 5.0, Django REST Framework, drf-spectacular (Swagger/OpenAPI), Pandas, OpenPyXL, Celery, Redis
-- **Database**: MySQL 8.x (via PyMySQL; SQLite fallback supported via `DB_ENGINE=sqlite` for local/CI testing)
+- **Backend**: Python 3.13.7, Django 5.2.20 LTS, Django REST Framework 3.16, drf-spectacular (Swagger/OpenAPI), SimpleJWT, Pandas, OpenPyXL, Celery 5.4.0, Redis
+- **Database**: MySQL 8.0.46 (via PyMySQL; SQLite fallback supported via `DB_ENGINE=sqlite` for isolated automated testing)
 - **AI & Semantic Similarity**: Google Gemini (`google-genai`), OpenAI (`openai`), Mock Mode (`AI_PROVIDER=mock`), Sentence Transformers (`all-MiniLM-L6-v2`), NumPy
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, React Router, Axios, Recharts, Lucide React
+- **Frontend**: React 18, TypeScript 5.7, Vite 6, Tailwind CSS, React Router 7, Axios, Recharts, Lucide React
+- **Testing**: `pytest` & `pytest-django` (backend), `Vitest` & React Testing Library (frontend unit tests), `Playwright` (headless Chromium E2E)
 
 ---
 
@@ -106,12 +107,18 @@ A rejected response cannot be approved directly or published; it must be edited 
 
 ---
 
-## Google Business Profile Publishing & OAuth Setup Guide
+## Publishing Workflows: Manual Mode & Optional Google OAuth
 
-Publishing is disabled by default (`GBP_PUBLISHING_ENABLED=False`). When OAuth credentials (`GBP_OAUTH_ACCESS_TOKEN` or `GBP_CLIENT_ID` / `GBP_CLIENT_SECRET` / `GBP_REFRESH_TOKEN`) are not configured:
-- `POST /api/responses/{id}/publish/` returns HTTP `422` with `publishing_status: "Not Configured"`.
-- The UI displays a clear notice and provides a **Copy** button for manual posting.
-- Approval never implies publication.
+Automatic publishing is disabled by default (`GBP_PUBLISHING_ENABLED=False`).
+
+### 1. Manual Google Review Reply Mode (Default / No Google Cloud Required)
+1. **AI Generated → Pending Approval**: Reviews are analyzed, checked for semantic uniqueness and guardrails, and queued for human review.
+2. **Approved → Ready for Manual Publishing**: Approving a response in **Approval Management** transitions `manual_publishing_status` to `Ready for Manual Publishing`.
+3. **Copy Approved Response**: Click **Copy Approved Response** (available only on `Approved` responses in **Approval Management** and **Response History**) to copy the reply to your clipboard with a confirmation toast identifying the Review ID, Business Name, and Brand Name.
+4. **Mark as Manually Published**: After pasting the reply into Google Business Profile, click **Mark as Manually Published** to record **`Manually Published (User Confirmed)`** with user attribution, timestamp, and an `ApprovalLog` audit entry. This status is clearly labelled as user-confirmed (not verified by Google's API) and remains separate from `publishing_status` (`API: Pending` / `API: Not Configured`).
+
+### 2. Optional Google Business Profile OAuth Integration
+When `GBP_PUBLISHING_ENABLED=False` or OAuth credentials are absent, `POST /api/responses/{id}/publish/` returns HTTP `422` (`Not Configured`). Approval never implies publication.
 
 ### Current Implementation Status
 - **API Version**: **Google Business Profile Reviews API `v1alpha`** (`PATCH https://businessprofilereviews.googleapis.com/v1alpha/locations/{locationId}/reviews/{reviewId}/reply?updateMask=comment`), followed by `GET .../reviews/{reviewId}` to inspect `reviewReplyState` moderation status. *(Note: `v1alpha` is subject to Google API changes.)*
@@ -141,42 +148,79 @@ Publishing is disabled by default (`GBP_PUBLISHING_ENABLED=False`). When OAuth c
 
 ---
 
-## Local Setup & Installation
+## Local Setup & Installation (Windows PowerShell)
 
-### 1. Environment Configuration
-```bash
-cp .env.example .env
-# Edit .env with your MySQL 8.x, Redis, and AI provider credentials
+> **Port Customization Note:** The verified local configuration uses MySQL on port `3307`, Django backend on `8001`, Vite frontend on `5174` (or `5173` if free), and Redis logical DBs `2` (broker) and `3` (results). All ports and Redis DB indexes can be customized in `.env` and `frontend/vite.config.ts` (`VITE_API_TARGET`) if occupied on your machine.
+
+### 1. Clone the Repository
+```powershell
+git clone https://github.com/HimanshuAhir23/gbp-intelligent-review-response-agent.git
+cd gbp-intelligent-review-response-agent
 ```
 
-### 2. MySQL 8.x Setup
+### 2. Create Virtual Environment & Install Backend Dependencies
+```powershell
+python -m venv backend\.venv
+cd backend
+.\.venv\Scripts\pip.exe install -r requirements.txt
+cd ..
+```
+
+### 3. Configure Environment Variables (`.env`)
+```powershell
+Copy-Item .env.example .env
+```
+Generate your own unique `DJANGO_SECRET_KEY` and `GBP_TOKEN_ENCRYPTION_KEY` (never reuse another developer's credentials):
+```powershell
+.\backend\.venv\Scripts\python.exe -c "import secrets; from cryptography.fernet import Fernet; print('DJANGO_SECRET_KEY=' + secrets.token_urlsafe(50)); print('GBP_TOKEN_ENCRYPTION_KEY=' + Fernet.generate_key().decode())"
+```
+Update `.env` with:
+- `DB_ENGINE=mysql`, `DB_NAME=gbp_review_agent`, `DB_USER=gbp_app`, `DB_PASSWORD=<your-strong-password>`, `DB_HOST=127.0.0.1`, `DB_PORT=3307`
+- `CELERY_BROKER_URL=redis://127.0.0.1:6379/2` and `CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/3`
+- `AI_PROVIDER=gemini` (with your `GEMINI_API_KEY` and `GEMINI_MODEL`) or `AI_PROVIDER=mock` for offline testing
+- Keep `GBP_PUBLISHING_ENABLED=False` for Manual Publishing Mode
+
+### 4. MySQL 8.0.46 Database & User Provisioning
+Connect to your MySQL 8.x instance (e.g. port `3307`) as an administrator and run:
 ```sql
-CREATE DATABASE gbp_review_agent CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-Set `DB_ENGINE=mysql`, `DB_NAME=gbp_review_agent`, `DB_USER`, `DB_PASSWORD`, `DB_HOST=127.0.0.1`, `DB_PORT=3306` in `.env`.
+CREATE DATABASE IF NOT EXISTS `gbp_review_agent`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
 
-### 3. Backend Setup
-```bash
+CREATE USER IF NOT EXISTS 'gbp_app'@'127.0.0.1' IDENTIFIED BY '<your-strong-password>';
+CREATE USER IF NOT EXISTS 'gbp_app'@'localhost' IDENTIFIED BY '<your-strong-password>';
+GRANT ALL PRIVILEGES ON `gbp_review_agent`.* TO 'gbp_app'@'127.0.0.1';
+GRANT ALL PRIVILEGES ON `gbp_review_agent`.* TO 'gbp_app'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+### 5. Run Migrations & Create Django Superuser
+```powershell
 cd backend
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py createsuperuser
 ```
 
-### 4. Redis & Celery Worker
-Start Redis (e.g., `redis-server` on port `6379`), then run:
-```bash
+### 6. Start Services (3 Separate PowerShell Terminals)
+**Terminal 1 — Django Backend (`http://127.0.0.1:8001`):**
+```powershell
 cd backend
-celery -A config worker -l info
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8001
 ```
 
-### 5. Frontend Setup
-```bash
+**Terminal 2 — Celery Worker (`--pool=solo` for Windows + Redis DB `2`/`3`):**
+```powershell
+cd backend
+.\.venv\Scripts\celery.exe -A config worker -l info --pool=solo
+```
+
+**Terminal 3 — React Frontend (`http://localhost:5174` or `5173`):**
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`. Swagger API docs are available at `http://localhost:8000/api/docs/`.
+Open the local URL printed by Vite (e.g. `http://localhost:5174/`) and sign in with your Django superuser account. Swagger API documentation is available at `http://127.0.0.1:8001/api/docs/`.
 
 ---
 
@@ -192,13 +236,17 @@ Open `http://localhost:5173`. Swagger API docs are available at `http://localhos
 
 ## Running Tests
 
-```bash
+**Backend Automated Tests (`pytest`):**
+```powershell
 cd backend
-pytest -v
+$env:DB_ENGINE='sqlite'
+$env:AI_PROVIDER='mock'
+.\.venv\Scripts\pytest.exe -v
 ```
 
-Frontend production build:
-```bash
+**Frontend Unit Tests (`Vitest`) & Production Build:**
+```powershell
 cd frontend
+npm test
 npm run build
 ```
