@@ -91,6 +91,9 @@ class GeneratedResponseSerializer(serializers.ModelSerializer):
             'guardrail_status',
             'approval_status',
             'publishing_status',
+            'manual_publishing_status',
+            'manually_published_at',
+            'manually_published_by',
             'requires_manual_review',
             'manual_review_reason',
             'generation_attempts',
@@ -103,12 +106,47 @@ class GeneratedResponseSerializer(serializers.ModelSerializer):
             'guardrail_flags',
             'approval_logs',
         ]
+        read_only_fields = [
+            'id',
+            'review',
+            'business',
+            'brand',
+            'generated_response',
+            'response_language',
+            'sentiment',
+            'maximum_similarity',
+            'uniqueness_score',
+            'most_similar_response',
+            'similarity_level',
+            'uniqueness_flagged',
+            'guardrail_status',
+            'approval_status',
+            'publishing_status',
+            'manual_publishing_status',
+            'manually_published_at',
+            'manually_published_by',
+            'requires_manual_review',
+            'manual_review_reason',
+            'generation_attempts',
+            'error_details',
+            'generated_at',
+            'approved_at',
+            'published_at',
+            'created_at',
+            'updated_at',
+        ]
 
 
 class ResponseHistorySerializer(serializers.ModelSerializer):
     brand_name = serializers.CharField(source='brand.brand_name', read_only=True)
     business_name = serializers.CharField(source='business.business_name', read_only=True)
     external_review_id = serializers.CharField(source='review.external_review_id', read_only=True)
+    approval_status = serializers.CharField(
+        source='generated_response_record.approval_status', read_only=True, default='Pending'
+    )
+    manual_publishing_status = serializers.CharField(
+        source='generated_response_record.manual_publishing_status', read_only=True, default='Not Ready'
+    )
 
     class Meta:
         model = ResponseHistory
@@ -123,6 +161,8 @@ class ResponseHistorySerializer(serializers.ModelSerializer):
             'generated_response_record',
             'generated_response',
             'response_status',
+            'approval_status',
+            'manual_publishing_status',
             'created_at',
         ]
 

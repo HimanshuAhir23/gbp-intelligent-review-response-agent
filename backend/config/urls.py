@@ -20,6 +20,7 @@ urlpatterns = [
     path('api/responses/', include('apps.responses.urls')),
     path('api/uniqueness/', include('apps.responses.uniqueness_urls')),
     path('api/approvals/', include('apps.approvals.urls')),
+    path('api/publishing/', include('apps.publishing.urls')),
     path('api/exports/', include('apps.exports.urls')),
     path('api/dashboard/', include('apps.responses.dashboard_urls')),
 ]

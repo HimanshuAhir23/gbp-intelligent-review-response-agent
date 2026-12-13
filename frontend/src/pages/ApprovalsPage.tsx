@@ -15,6 +15,7 @@ import { useToast } from '../components/ToastProvider';
 import {
   ApprovalBadge,
   GuardrailBadge,
+  ManualPublishingBadge,
   PublishingBadge,
   SentimentBadge,
   UniquenessPill,
@@ -101,9 +102,34 @@ export const ApprovalsPage: React.FC = () => {
     }
   };
 
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    notify('Copied response to clipboard for manual posting.', 'info');
+  const handleCopyApproved = async (item: GeneratedResponse) => {
+    if (item.approval_status !== 'Approved') {
+      notify('Only approved responses can be copied for publishing.', 'warning');
+      return;
+    }
+    await navigator.clipboard.writeText(item.generated_response);
+    notify(
+      `Copied approved response for ${item.external_review_id} (${item.business_name} — ${item.brand_name}).`,
+      'success'
+    );
+  };
+
+  const handleMarkManuallyPublished = async (item: GeneratedResponse) => {
+    try {
+      await responsesApi.markManuallyPublished(item.id, {
+        comments: comments[item.id] || 'Confirmed manually published on Google Business Profile.',
+      });
+      notify(
+        `Marked ${item.external_review_id} (${item.business_name}) as Manually Published (User Confirmed).`,
+        'success'
+      );
+      loadData();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Unable to confirm manual publishing.';
+      notify(msg, 'error');
+    }
   };
 
   return (
@@ -156,6 +182,7 @@ export const ApprovalsPage: React.FC = () => {
                   <UniquenessPill score={item.uniqueness_score} flagged={item.uniqueness_flagged} />
                   <GuardrailBadge status={item.guardrail_status} />
                   <ApprovalBadge status={item.approval_status} />
+                  <ManualPublishingBadge status={item.manual_publishing_status} />
                   <PublishingBadge status={item.publishing_status} />
                 </div>
               </div>
@@ -220,6 +247,44 @@ export const ApprovalsPage: React.FC = () => {
                 <div className="text-xs text-rose-700 bg-rose-50 rounded p-2">{item.error_details}</div>
               )}
 
+              {item.approval_status === 'Approved' && (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-indigo-900">
+                      Manual Google Business Profile Publishing — {item.external_review_id} ({item.business_name} • {item.brand_name})
+                    </div>
+                    {item.manual_publishing_status === 'Manually Published' && item.manually_published_at && (
+                      <span className="text-xs text-emerald-700 font-medium">
+                        Confirmed by {item.manually_published_by} on{' '}
+                        {new Date(item.manually_published_at).toLocaleString()} (Not verified by Google API)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-indigo-800">
+                    Copy this response and paste it into the corresponding Google Business Profile review. After
+                    successfully publishing it on Google, return here and confirm.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => handleCopyApproved(item)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy Approved Response
+                    </button>
+                    <button
+                      onClick={() => handleMarkManuallyPublished(item)}
+                      disabled={item.manual_publishing_status === 'Manually Published'}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-40"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {item.manual_publishing_status === 'Manually Published'
+                        ? 'Manually Published (Confirmed)'
+                        : 'Mark as Manually Published'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
                 <input
                   type="text"
@@ -263,14 +328,7 @@ export const ApprovalsPage: React.FC = () => {
                     disabled={item.approval_status !== 'Approved'}
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
                   >
-                    <Send className="h-3.5 w-3.5" /> Publish
-                  </button>
-                  <button
-                    onClick={() => handleCopy(item.generated_response)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-                    title="Copy response manually"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
+                    <Send className="h-3.5 w-3.5" /> Publish (API)
                   </button>
                 </div>
               </div>

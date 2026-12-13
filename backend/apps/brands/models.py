@@ -1,5 +1,6 @@
 """Brand configuration models."""
 
+from django.conf import settings
 from django.db import models
 
 
@@ -26,6 +27,11 @@ class Brand(models.Model):
     preferred_language = models.CharField(max_length=20, default='en')
     vocabulary_preferences = models.JSONField(default=list, blank=True)
     prohibited_phrases = models.JSONField(default=list, blank=True)
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='brands',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

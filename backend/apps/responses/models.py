@@ -68,6 +68,12 @@ class GeneratedResponse(models.Model):
         ('Not Configured', 'Not Configured'),
     ]
 
+    MANUAL_PUBLISHING_CHOICES = [
+        ('Not Ready', 'Not Ready'),
+        ('Ready for Manual Publishing', 'Ready for Manual Publishing'),
+        ('Manually Published', 'Manually Published'),
+    ]
+
     review = models.ForeignKey(
         Review,
         on_delete=models.CASCADE,
@@ -109,6 +115,14 @@ class GeneratedResponse(models.Model):
         default='Pending',
         db_index=True,
     )
+    manual_publishing_status = models.CharField(
+        max_length=32,
+        choices=MANUAL_PUBLISHING_CHOICES,
+        default='Not Ready',
+        db_index=True,
+    )
+    manually_published_at = models.DateTimeField(null=True, blank=True)
+    manually_published_by = models.CharField(max_length=150, blank=True, default='')
     requires_manual_review = models.BooleanField(default=False, db_index=True)
     manual_review_reason = models.TextField(blank=True, default='')
     generation_attempts = models.PositiveSmallIntegerField(default=1)
@@ -140,6 +154,7 @@ class ResponseHistory(models.Model):
         ('Approved', 'Approved'),
         ('Rejected', 'Rejected'),
         ('Published', 'Published'),
+        ('Manually Published', 'Manually Published'),
     ]
 
     brand = models.ForeignKey(

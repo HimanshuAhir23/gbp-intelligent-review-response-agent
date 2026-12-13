@@ -200,18 +200,34 @@ class ExcelImportService:
             seen_in_file.add(review_id)
 
             with transaction.atomic():
-                brand, _ = Brand.objects.get_or_create(
-                    brand_name=brand_name,
-                    defaults={'communication_tone': 'Professional', 'preferred_language': 'en'},
-                )
-                business, _ = Business.objects.get_or_create(
-                    gbp_location_id=gbp_location_id,
-                    defaults={
-                        'brand': brand,
-                        'business_name': business_name,
-                        'business_category': business_category,
-                    },
-                )
+                existing_biz = Business.objects.select_related('brand').filter(
+                    gbp_location_id=gbp_location_id
+                ).first()
+                if existing_biz is not None:
+                    if existing_biz.brand.brand_name.strip().lower() != brand_name.strip().lower():
+                        invalid_count += 1
+                        errors.append({
+                            'row': row_num,
+                            'review_id': review_id,
+                            'type': 'validation_error',
+                            'messages': [
+                                f'Brand Name "{brand_name}" does not match existing brand '
+                                f'"{existing_biz.brand.brand_name}" for GBP Location ID "{gbp_location_id}".'
+                            ],
+                        })
+                        continue
+                    business = existing_biz
+                else:
+                    brand, _ = Brand.objects.get_or_create(
+                        brand_name=brand_name,
+                        defaults={'communication_tone': 'Professional', 'preferred_language': 'en'},
+                    )
+                    business = Business.objects.create(
+                        gbp_location_id=gbp_location_id,
+                        brand=brand,
+                        business_name=business_name,
+                        business_category=business_category,
+                    )
                 Review.objects.create(
                     external_review_id=review_id,
                     business=business,

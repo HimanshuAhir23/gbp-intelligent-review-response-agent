@@ -1,10 +1,24 @@
 """Excel export API views."""
 
 from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from apps.exports.services import ExcelExportService
 from apps.responses.models import GeneratedResponse
+from common.permissions import scope_queryset_for_user
+
+
+class ExportResponsesExcelView(APIView):
+    """GET /api/exports/responses/ -> Downloads .xlsx report with all required fields."""
+
+    serializer_class = None
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    def get(self, request):
+        qs = GeneratedResponse.objects.select_related('review', 'business', 'brand').order_by('-created_at')
+        qs = scope_queryset_for_user(qs, request.user, brand_lookup='brand')
 
 
 class ExportResponsesExcelView(APIView):

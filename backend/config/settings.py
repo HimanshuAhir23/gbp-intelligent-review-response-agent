@@ -1,6 +1,7 @@
 """Django settings for GBP Intelligent Review Response Agent."""
 
 import os
+import secrets
 from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
@@ -10,8 +11,8 @@ PROJECT_ROOT = BASE_DIR.parent
 
 load_dotenv(PROJECT_ROOT / '.env')
 
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'dev-insecure-secret-key-change-in-production')
-DEBUG = os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY') or secrets.token_urlsafe(50)
+DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -125,10 +126,19 @@ CORS_ALLOWED_ORIGINS = [
     for o in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173').split(',')
     if o.strip()
 ]
-CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOW_ALL_ORIGINS = False
+
+# Production Security Hardening
+if not DEBUG:
+    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 
 # REST Framework
-REQUIRE_AUTH = os.getenv('REQUIRE_AUTH', 'False').lower() in ('true', '1', 'yes')
+REQUIRE_AUTH = os.getenv('REQUIRE_AUTH', 'True').lower() in ('true', '1', 'yes')
 DEFAULT_PERMISSION = (
     'rest_framework.permissions.IsAuthenticated'
     if REQUIRE_AUTH
@@ -203,6 +213,17 @@ GBP_CLIENT_ID = os.getenv('GBP_CLIENT_ID', '')
 GBP_CLIENT_SECRET = os.getenv('GBP_CLIENT_SECRET', '')
 GBP_REFRESH_TOKEN = os.getenv('GBP_REFRESH_TOKEN', '')
 GBP_OAUTH_ACCESS_TOKEN = os.getenv('GBP_OAUTH_ACCESS_TOKEN', '')
+GBP_OAUTH_REDIRECT_URI = os.getenv(
+    'GBP_OAUTH_REDIRECT_URI',
+    'http://127.0.0.1:8001/api/publishing/oauth/callback/',
+)
+GBP_ALLOWED_REDIRECT_URIS = [
+    u.strip()
+    for u in os.getenv('GBP_ALLOWED_REDIRECT_URIS', GBP_OAUTH_REDIRECT_URI).split(',')
+    if u.strip()
+]
+GBP_TOKEN_ENCRYPTION_KEY = os.getenv('GBP_TOKEN_ENCRYPTION_KEY', '')
+GBP_OAUTH_SCOPES = ['https://www.googleapis.com/auth/business.manage']
 
 # Upload Limits
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB

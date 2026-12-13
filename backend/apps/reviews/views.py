@@ -2,6 +2,7 @@
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
@@ -9,6 +10,7 @@ from apps.imports.models import ImportBatch
 from apps.imports.services import ExcelImportService, ExcelValidationError
 from apps.reviews.models import Review
 from apps.reviews.serializers import ImportBatchSerializer, ReviewSerializer
+from common.permissions import scope_queryset_for_user, user_can_access_brand
 
 
 class ReviewViewSet(viewsets.ModelViewSet):
@@ -25,6 +27,17 @@ class ReviewViewSet(viewsets.ModelViewSet):
     ]
     search_fields = ['external_review_id', 'review_text', 'reviewer_name', 'business__business_name']
     ordering_fields = ['review_date', 'star_rating', 'created_at']
+
+    def get_queryset(self):
+        return scope_queryset_for_user(
+            super().get_queryset(), self.request.user, brand_lookup='business__brand'
+        )
+
+    def perform_create(self, serializer):
+        business = serializer.validated_data['business']
+        if not user_can_access_brand(self.request.user, business.brand):
+            raise PermissionDenied('You do not have access to this business.')
+        serializer.save()
 
     @action(detail=False, methods=['post'], url_path='import')
     def import_excel(self, request):

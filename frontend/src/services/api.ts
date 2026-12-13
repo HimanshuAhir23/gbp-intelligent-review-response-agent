@@ -17,6 +17,38 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('gbp_access_token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err.response?.status === 401) {
+      localStorage.removeItem('gbp_access_token');
+      window.dispatchEvent(new Event('gbp-auth-required'));
+    }
+    return Promise.reject(err);
+  }
+);
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    api.post<{ access: string; refresh: string }>('/auth/token/', { username, password }).then((r) => {
+      localStorage.setItem('gbp_access_token', r.data.access);
+      localStorage.setItem('gbp_refresh_token', r.data.refresh);
+      return r.data;
+    }),
+  logout: () => {
+    localStorage.removeItem('gbp_access_token');
+    localStorage.removeItem('gbp_refresh_token');
+  },
+};
+
 export const dashboardApi = {
   getMetrics: () => api.get<DashboardMetrics>('/dashboard/metrics/').then((r) => r.data),
 };
@@ -67,6 +99,8 @@ export const responsesApi = {
     api.post<GeneratedResponse>(`/responses/${id}/approve/`, payload || {}).then((r) => r.data),
   reject: (id: number, payload?: { action_by?: string; comments?: string }) =>
     api.post<GeneratedResponse>(`/responses/${id}/reject/`, payload || {}).then((r) => r.data),
+  markManuallyPublished: (id: number, payload?: { comments?: string }) =>
+    api.post<GeneratedResponse>(`/responses/${id}/mark-manually-published/`, payload || {}).then((r) => r.data),
   publish: (id: number) =>
     api.post<{ published: boolean; publishing_status: string; message: string; response: GeneratedResponse }>(
       `/responses/${id}/publish/`

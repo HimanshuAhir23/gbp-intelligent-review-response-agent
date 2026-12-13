@@ -1,10 +1,10 @@
-# Django & REST Framework
-Django>=5.0,<5.2
-djangorestframework>=3.15,<3.16
+# Django & REST Framework (Django 5.2 LTS for Python 3.13 compatibility)
+Django>=5.2,<5.3
+djangorestframework>=3.15,<3.17
 django-cors-headers>=4.3,<5.0
 django-environ>=0.11,<0.12
-django-filter>=24.1,<25.0
-drf-spectacular>=0.27,<0.29
+django-filter>=24.1,<26.0
+drf-spectacular>=0.27,<0.31
 djangorestframework-simplejwt>=5.3,<6.0
 
 # Database (MySQL 8.x)
@@ -15,8 +15,9 @@ pandas>=2.2,<3.0
 openpyxl>=3.1,<4.0
 xlrd>=2.0,<3.0
 
-# Background Processing
-celery>=5.4,<6.0
+# Background Processing (pinned <5.5 for Windows Redis 3.x compatibility)
+celery>=5.4,<5.5
+kombu>=5.4,<5.5
 redis>=5.0,<8.0
 
 # AI & Semantic Embeddings

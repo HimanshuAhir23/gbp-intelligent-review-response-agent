@@ -12,6 +12,7 @@ class ApprovalLog(models.Model):
         ('Rejected', 'Rejected'),
         ('Edited', 'Edited'),
         ('Regenerated', 'Regenerated'),
+        ('Manually Published', 'Manually Published'),
     ]
 
     generated_response = models.ForeignKey(

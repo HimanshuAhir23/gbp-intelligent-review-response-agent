@@ -9,8 +9,12 @@ import uuid
 from django.conf import settings
 from django.db.models import Count
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -33,6 +37,7 @@ from apps.responses.serializers import (
 )
 from apps.responses.tasks import bulk_generate_responses_task
 from apps.reviews.models import Review
+from common.permissions import scope_queryset_for_user, user_can_access_brand
 from common.sanitization import sanitize_text
 from services.publishing.adapter import (
     GoogleBusinessProfilePublisher,
@@ -44,7 +49,7 @@ from services.uniqueness.engine import UniquenessEngine
 logger = logging.getLogger(__name__)
 
 
-class GeneratedResponseViewSet(viewsets.ModelViewSet):
+class GeneratedResponseViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = GeneratedResponse.objects.select_related(
         'review', 'business', 'brand'
     ).prefetch_related('guardrail_flags', 'approval_logs').all()
@@ -68,6 +73,9 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
     ]
     ordering_fields = ['created_at', 'uniqueness_score', 'maximum_similarity']
 
+    def get_queryset(self):
+        return scope_queryset_for_user(super().get_queryset(), self.request.user, brand_lookup='brand')
+
     @action(detail=False, methods=['post'], url_path='generate')
     def generate(self, request):
         """Generate an AI response for an existing review or an inline single review."""
@@ -80,6 +88,8 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
                 review = Review.objects.select_related('business', 'business__brand').get(pk=review_id)
             except Review.DoesNotExist:
                 return Response({'error': 'Review not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if not user_can_access_brand(request.user, review.business.brand):
+                raise PermissionDenied('You do not have access to this brand.')
         else:
             business_id = request.data.get('business_id')
             review_text = sanitize_text(request.data.get('review_text', ''))
@@ -96,6 +106,8 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
                 business = Business.objects.select_related('brand').get(pk=business_id)
             except Business.DoesNotExist:
                 return Response({'error': 'Business not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if not user_can_access_brand(request.user, business.brand):
+                raise PermissionDenied('You do not have access to this business.')
 
             try:
                 rating_int = int(star_rating)
@@ -145,6 +157,7 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
         else:
             qs = Review.objects.filter(processing_status='Pending')
 
+        qs = scope_queryset_for_user(qs, request.user, brand_lookup='business__brand')
         target_ids = list(qs.values_list('id', flat=True))
         if not target_ids:
             return Response(
@@ -180,11 +193,13 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
         job.refresh_from_db()
         return Response(BulkGenerationJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
+    @extend_schema(operation_id='responses_bulk_jobs_list', responses=BulkGenerationJobSerializer(many=True))
     @action(detail=False, methods=['get'], url_path='bulk-jobs')
     def list_bulk_jobs(self, request):
         jobs = BulkGenerationJob.objects.all()[:30]
         return Response(BulkGenerationJobSerializer(jobs, many=True).data)
 
+    @extend_schema(operation_id='responses_bulk_jobs_detail', responses=BulkGenerationJobSerializer)
     @action(detail=False, methods=['get'], url_path=r'bulk-jobs/(?P<job_id>\d+)')
     def retrieve_bulk_job(self, request, job_id=None):
         try:
@@ -279,6 +294,24 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
         )
         return Response(self.get_serializer(updated).data)
 
+    @action(detail=True, methods=['post'], url_path='mark-manually-published')
+    def mark_manually_published(self, request, pk=None):
+        instance = self.get_object()
+        actor = (
+            request.user.username
+            if request.user and request.user.is_authenticated
+            else request.data.get('action_by', 'reviewer')
+        )
+        try:
+            updated = ApprovalService.mark_manually_published(
+                instance,
+                action_by=actor,
+                comments=request.data.get('comments', ''),
+            )
+        except ApprovalWorkflowError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(updated).data)
+
     @action(detail=True, methods=['post'], url_path='publish')
     def publish(self, request, pk=None):
         instance = self.get_object()
@@ -313,7 +346,10 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='history')
     def response_history(self, request):
-        qs = ResponseHistory.objects.select_related('brand', 'business', 'review').all()
+        qs = ResponseHistory.objects.select_related(
+            'brand', 'business', 'review', 'generated_response_record'
+        ).all()
+        qs = scope_queryset_for_user(qs, request.user, brand_lookup='brand')
         brand_id = request.query_params.get('brand')
         business_id = request.query_params.get('business')
         resp_status = request.query_params.get('response_status')
@@ -334,11 +370,16 @@ class GeneratedResponseViewSet(viewsets.ModelViewSet):
 class UniquenessConfigView(APIView):
     """GET and PUT global Semantic Uniqueness Engine configuration."""
 
+    serializer_class = UniquenessConfigSerializer
+
     def get(self, request):
         config = UniquenessConfig.get_active()
         return Response(UniquenessConfigSerializer(config).data)
 
     def put(self, request):
+        from django.conf import settings as dj_settings
+        if dj_settings.REQUIRE_AUTH and not (request.user and (request.user.is_staff or request.user.is_superuser)):
+            raise PermissionDenied('Only administrators can modify uniqueness configuration.')
         config = UniquenessConfig.get_active()
         serializer = UniquenessConfigSerializer(config, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -349,24 +390,28 @@ class UniquenessConfigView(APIView):
 class DashboardMetricsView(APIView):
     """Returns real-time aggregated metrics from the database for the SaaS Dashboard."""
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request):
-        total_reviews = Review.objects.count()
-        total_responses = GeneratedResponse.objects.count()
-        pending_approval = GeneratedResponse.objects.filter(approval_status='Pending').count()
-        approved_responses = GeneratedResponse.objects.filter(approval_status='Approved').count()
-        rejected_responses = GeneratedResponse.objects.filter(approval_status='Rejected').count()
-        published_responses = GeneratedResponse.objects.filter(publishing_status='Published').count()
-        flagged_responses = GeneratedResponse.objects.filter(requires_manual_review=True).count()
+        rev_qs = scope_queryset_for_user(Review.objects.all(), request.user, brand_lookup='business__brand')
+        resp_qs = scope_queryset_for_user(GeneratedResponse.objects.all(), request.user, brand_lookup='brand')
+
+        total_reviews = rev_qs.count()
+        total_responses = resp_qs.count()
+        pending_approval = resp_qs.filter(approval_status='Pending').count()
+        approved_responses = resp_qs.filter(approval_status='Approved').count()
+        rejected_responses = resp_qs.filter(approval_status='Rejected').count()
+        published_responses = resp_qs.filter(publishing_status='Published').count()
+        flagged_responses = resp_qs.filter(requires_manual_review=True).count()
 
         sentiment_counts = dict(
-            Review.objects.values_list('review_sentiment').annotate(total=Count('id'))
+            rev_qs.values_list('review_sentiment').annotate(total=Count('id'))
         )
         sentiment_distribution = [
             {'name': name, 'value': sentiment_counts.get(name, 0)}
             for name in ('Positive', 'Negative', 'Neutral', 'Mixed')
         ]
 
-        recent = GeneratedResponse.objects.select_related('review', 'business', 'brand').order_by('-created_at')[:8]
+        recent = resp_qs.select_related('review', 'business', 'brand').order_by('-created_at')[:8]
         recent_activity = [
             {
                 'id': r.id,

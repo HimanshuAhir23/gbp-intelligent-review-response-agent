@@ -87,6 +87,9 @@ export interface GeneratedResponse {
   guardrail_status: 'Passed' | 'Flagged' | 'Blocked';
   approval_status: 'Pending' | 'Approved' | 'Rejected';
   publishing_status: 'Pending' | 'Published' | 'Failed' | 'Not Configured';
+  manual_publishing_status: 'Not Ready' | 'Ready for Manual Publishing' | 'Manually Published';
+  manually_published_at: string | null;
+  manually_published_by: string;
   requires_manual_review: boolean;
   manual_review_reason: string;
   generation_attempts: number;
@@ -109,6 +112,8 @@ export interface ResponseHistoryItem {
   generated_response_record: number | null;
   generated_response: string;
   response_status: string;
+  approval_status: 'Pending' | 'Approved' | 'Rejected';
+  manual_publishing_status: 'Not Ready' | 'Ready for Manual Publishing' | 'Manually Published';
   created_at: string;
 }
 

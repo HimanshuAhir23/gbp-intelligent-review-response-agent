@@ -36,12 +36,16 @@ class GeminiProvider(BaseLLMProvider):
 
     provider_name = 'gemini'
 
-    def __init__(self, api_key: str, model_name: str):
+    def __init__(self, api_key: str, model_name: str, timeout_seconds: float = 30.0):
         if not api_key:
             raise AIProviderError('GEMINI_API_KEY is not configured.')
         from google import genai
+        from google.genai import types
 
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
+        )
         self.model_name = model_name
 
     def generate_text(self, prompt: str, system_prompt: str = '', temperature: float = 0.7) -> str:
@@ -51,12 +55,18 @@ class GeminiProvider(BaseLLMProvider):
             system_instruction=system_prompt or None,
             temperature=temperature,
         )
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=prompt,
-            config=config,
-        )
-        return (response.text or '').strip()
+        last_exc: Exception | None = None
+        for _ in range(2):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                return (response.text or '').strip()
+            except Exception as exc:
+                last_exc = exc
+        raise AIProviderError(f'Gemini request failed after retries: {last_exc}') from last_exc
 
     def generate_json(self, prompt: str, system_prompt: str = '') -> dict[str, Any]:
         from google.genai import types
@@ -66,13 +76,19 @@ class GeminiProvider(BaseLLMProvider):
             temperature=0.2,
             response_mime_type='application/json',
         )
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=prompt,
-            config=config,
-        )
-        raw = (response.text or '{}').strip()
-        return json.loads(raw)
+        last_exc: Exception | None = None
+        for _ in range(2):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                raw = (response.text or '{}').strip()
+                return json.loads(raw)
+            except Exception as exc:
+                last_exc = exc
+        raise AIProviderError(f'Gemini JSON request failed after retries: {last_exc}') from last_exc
 
 
 class OpenAIProvider(BaseLLMProvider):
@@ -80,12 +96,12 @@ class OpenAIProvider(BaseLLMProvider):
 
     provider_name = 'openai'
 
-    def __init__(self, api_key: str, model_name: str):
+    def __init__(self, api_key: str, model_name: str, timeout_seconds: float = 30.0):
         if not api_key:
             raise AIProviderError('OPENAI_API_KEY is not configured.')
         from openai import OpenAI
 
-        self.client = OpenAI(api_key=api_key)
+        self.client = OpenAI(api_key=api_key, timeout=timeout_seconds, max_retries=2)
         self.model_name = model_name
 
     def generate_text(self, prompt: str, system_prompt: str = '', temperature: float = 0.7) -> str:

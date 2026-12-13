@@ -106,12 +106,38 @@ A rejected response cannot be approved directly or published; it must be edited 
 
 ---
 
-## Google Business Profile Publishing
+## Google Business Profile Publishing & OAuth Setup Guide
 
 Publishing is disabled by default (`GBP_PUBLISHING_ENABLED=False`). When OAuth credentials (`GBP_OAUTH_ACCESS_TOKEN` or `GBP_CLIENT_ID` / `GBP_CLIENT_SECRET` / `GBP_REFRESH_TOKEN`) are not configured:
 - `POST /api/responses/{id}/publish/` returns HTTP `422` with `publishing_status: "Not Configured"`.
 - The UI displays a clear notice and provides a **Copy** button for manual posting.
 - Approval never implies publication.
+
+### Current Implementation Status
+- **API Version**: **Google Business Profile Reviews API `v1alpha`** (`PATCH https://businessprofilereviews.googleapis.com/v1alpha/locations/{locationId}/reviews/{reviewId}/reply?updateMask=comment`), followed by `GET .../reviews/{reviewId}` to inspect `reviewReplyState` moderation status. *(Note: `v1alpha` is subject to Google API changes.)*
+- **Implemented**: Credential & permission checks (`GoogleBusinessProfilePublisher.is_configured()`), interactive OAuth2 authorize/callback/status/disconnect endpoints, Fernet-encrypted per-brand token storage, proactive refresh-token exchange, `v1alpha` reply `PATCH` + `reviews.get` moderation check, approval gate, duplicate prevention, and `PublishingAttempt` audit logging.
+
+### Required Google Cloud & User-Consent Steps *(Requires Google Account-Owner Participation)*
+1. **Google Cloud Project Creation**: Create or select a project in Google Cloud Console.
+2. **Enable Required Business Profile APIs**:
+   - Enable **`businessprofilereviews.googleapis.com`** (Google Business Profile Reviews API).
+   - Enable **`mybusinessaccountmanagement.googleapis.com`** (My Business Account Management API).
+3. **OAuth Consent Screen Setup**: Configure the OAuth consent screen (External or Internal) and add test/production users.
+4. **Create OAuth Web Application Client**: Create an **OAuth 2.0 Client ID** of type **Web application**.
+5. **Authorized Redirect URI Configuration**: Add the exact callback URI:
+   ```text
+   http://127.0.0.1:8001/api/publishing/oauth/callback/
+   ```
+   *(Use `https://` in production.)*
+6. **Required OAuth Scope**:
+   ```text
+   https://www.googleapis.com/auth/business.manage
+   ```
+7. **Secure Environment Configuration**: Add `GBP_CLIENT_ID` and `GBP_CLIENT_SECRET` to `.env` (keep `GBP_TOKEN_ENCRYPTION_KEY` backed up securely; losing it makes stored encrypted tokens unrecoverable).
+8. **Brand Owner/Manager Authorization**: Restart Django and call `POST /api/publishing/oauth/authorize/` with `{"brand_id": <id>}` as an admin, then open the returned `authorization_url` in a browser as the GBP location owner/manager and grant consent.
+9. **Refresh-Token Acquisition**: Google redirects to `/api/publishing/oauth/callback/`, which validates single-use `state`, exchanges the authorization code for access + offline refresh tokens, and stores them Fernet-encrypted in `BrandGBPCredential`.
+10. **OAuth Connection Verification**: Call `GET /api/publishing/oauth/status/?brand=<id>` to confirm `connected: true` and `has_refresh_token: true` (no secrets are exposed).
+11. **Safe Publishing Activation**: Set `GBP_PUBLISHING_ENABLED=True` in `.env` and restart the Django backend only after OAuth connection is verified.
 
 ---
 

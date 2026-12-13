@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { History, ChevronLeft, ChevronRight } from 'lucide-react';
+import { History, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { brandsApi, businessesApi, responsesApi } from '../services/api';
 import type { Brand, Business, ResponseHistoryItem } from '../types';
+import { useToast } from '../components/ToastProvider';
+import { ManualPublishingBadge } from '../components/StatusBadges';
 
 export const HistoryPage: React.FC = () => {
+  const { notify } = useToast();
   const [items, setItems] = useState<ResponseHistoryItem[]>([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -39,6 +42,15 @@ export const HistoryPage: React.FC = () => {
   }, [page, brandId, businessId, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(count / 20));
+
+  const handleCopyApproved = async (h: ResponseHistoryItem) => {
+    if (h.approval_status !== 'Approved') {
+      notify('Only approved responses can be copied.', 'warning');
+      return;
+    }
+    await navigator.clipboard.writeText(h.generated_response);
+    notify(`Copied approved response for ${h.external_review_id} (${h.business_name} — ${h.brand_name}).`, 'success');
+  };
 
   return (
     <div className="space-y-5">
@@ -114,7 +126,9 @@ export const HistoryPage: React.FC = () => {
                   <th className="px-4 py-3">Brand / Store</th>
                   <th className="px-4 py-3">Response Text</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Manual Publishing</th>
                   <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -131,8 +145,21 @@ export const HistoryPage: React.FC = () => {
                         {h.response_status}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      <ManualPublishingBadge status={h.manual_publishing_status} />
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
                       {new Date(h.created_at).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3">
+                      {h.approval_status === 'Approved' && (
+                        <button
+                          onClick={() => handleCopyApproved(h)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                        >
+                          <Copy className="h-3 w-3" /> Copy Approved Response
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
